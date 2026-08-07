@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fetch API Example</title>
+    <link href="https://fonts.cdnfonts.com/css/blueberry" rel="stylesheet">
     <style>
         :root {
             --minimumMargin: 5mm;
@@ -125,6 +126,7 @@
             width: 100%;
             text-align: center;
             font-size: 3em;
+            font-family: "blueberry";
         }
         .calendar > div {
             width: calc((100% - (10px * 2) * 5) / 7); /* 100% / gap 10px from 2 sides for 5 items in middle */
@@ -782,12 +784,17 @@
 
         htmlToImageToPng({
             node: document.getElementById('print'),
-            callback: () => { badgeAmountPhotos.display(true); }
+            callback: () => { badgeAmountPhotos.display(true); },
+            options: {
+                style: {
+                    fontFamily: 'blueberry, sans-serif'
+                }
+            }
         });
     }
     
-    function htmlToImageToPng({node, callback}) {
-        htmlToImage.toPng(node)
+    function htmlToImageToPng({node, callback, options}) {
+        htmlToImage.toPng(node, options)
             .then((dataUrl) => {
                 const link = document.createElement('a');
                 link.download = 'myDiv.png';
@@ -1554,7 +1561,8 @@
         editorButton.textContent = "Edit";
         editorButton.className = "editor-button";
         
-        editorButton.onclick = () => {
+        editorButton.onclick = (e) => {
+            e.stopPropagation();
             //load data into controlls
             //if editorData -> update SAVED values in template
             if(globalData?.["editor"]) {
@@ -1637,8 +1645,8 @@
         color: document.querySelector("#editor-number-color"),
         mixBlend: document.querySelector("#editor-number-mix-blend"),
         dayTranslateX: {
-            range: document.querySelector("#editor-number-translate-x-number"),
-            number: document.querySelector("#editor-number-translate-x-range"),
+            range: document.querySelector("#editor-number-translate-x-range"),
+            number: document.querySelector("#editor-number-translate-x-number"),
             value: 0
         },
         dayTranslateY: {
@@ -2615,21 +2623,137 @@
 
     let scanFolderI;
 
-    window.onload = () => {
+    function getLocalStorageData() {
         document.getElementById("explorer-config-sourceFolder").value = localStorage.getItem("explorerConfigSourceFolder");
         document.getElementById("explorer-config-outputFolder").value = localStorage.getItem("explorerConfigOutputFolder");
         document.getElementById("explorer-config-videoFolder").checked = localStorage.getItem("explorerConfigVideoFolder") === "true";
         document.getElementById("explorer-config-putBack").checked = localStorage.getItem("explorerConfigPutBack") === "true";
         document.getElementById("explorer-config-preview").checked = localStorage.getItem("explorerConfigPreview") === "true";
+        document.getElementById("calendar-config-scan-folder").value = localStorage.getItem("calendarConfigScanFolder");
+    }
+
+    function initApp() {
+        getLocalStorageData();
         showActionsHistory();
         showIgnoredPath();
         scanFolderI =  new ScanFolder();
 
-        document.getElementById("calendar-config-scan-folder").value = localStorage.getItem("calendarConfigScanFolder");
-
         // localStorage.getItem("calendar-global-data") && (globalData = JSON.parse(localStorage.getItem("calendar-global-data")));
         // localStorage.getItem("calendar-arrange-input-data") && (arrangedData = JSON.parse(localStorage.getItem("calendar-arrange-input-data")));
         // Object.keys(arrangedData).length && updateMonthSelectOptions();
+    }
+
+    document.addEventListener('DOMContentLoaded', initApp);
+    
+    async function canvaIntegration() {
+        // 1. ✅ go to elements section
+        // 2. ✅ create frame
+        // 3. ✅ get new created frame element
+        // 4. simulate drop event into step 3. as test blob value
+        // 5. apply position and size for step 3.
+        
+        const frames = [];
+        //'/Users/alef/Pictures/0000-00-00 1.jpeg'
+        // Create a Blob representing an image (for example, a small red square image)
+        const blob = new Blob([new Uint8Array([255, 0, 0])], { type: 'image/png' });
+        const file = new File([blob], 'image.png', { type: 'image/png' });
+
+        // step 1
+        document.querySelectorAll('[title="Elements"]')[0].click(); // go to elements
+
+        // step 2. pick the frame
+        document.querySelectorAll('[alt="Square Frame"]')[0].parentElement.querySelector(":scope > div").click();
+
+        // step 3
+        function handleObservingNewElementsInDOM(observer, node) {
+            node.style.getPropertyValue("touch-action");
+            node.setAttribute("id", `test-${frames.length}`)
+            frames.push(node);
+            observer.disconnect();
+        }
+        function observingNewElementsInDOM() {
+            // Select the node you want to observe (e.g., document.body)
+            const targetNode = document.body;
+
+            // Set up the observer options
+            const config = { childList: true, subtree: true };
+
+            // Define the callback function to execute when mutations are observed
+            const callback = function(mutationsList) {
+                for (const mutation of mutationsList) {
+                    if (mutation.type === 'childList') {
+                        mutation.addedNodes.forEach(node => {
+                            if (node.nodeType === 1) { // Check if the node is an element
+                                // console.log('New element added:', node);
+                                // Add any additional code to handle new elements here
+                                handleObservingNewElementsInDOM(observer, node);
+                            }
+                        });
+                    }
+                }
+            };
+
+            // Create an instance of MutationObserver with the callback function
+            const observer = new MutationObserver(callback);
+            
+            // Start observing the target node with the specified configurations
+            observer.observe(targetNode, config);
+            
+            // To stop observing, use observer.disconnect();
+        }
+        observingNewElementsInDOM(); // before creating frame
+
+        // step 2. pick the frame
+        document.querySelectorAll('[alt="Square Frame"]')[0].parentElement.querySelector(":scope > div").click(); // add frame
+        // observer.disconnect(); by handleObservingNewElementsInDOM
+        
+        // step 4
+        function simulateDrop() {
+            // Select the drop zone
+            const dropZone = document.querySelector("#day1");
+
+            if (!dropZone) {
+                console.error("Drop zone not found!");
+                return;
+            }
+
+            // Create a mock DataTransfer object
+            const dt = new DataTransfer();
+
+            // Add a mock file (replace with your file creation logic)
+            const file = new File(["example content"], "example.txt", {
+                type: "text/plain",
+            });
+            dt.items.add(file);
+
+            // Simulate dragstart
+            const dragStartEvent = new DragEvent("dragstart", {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt,
+            });
+            dropZone.dispatchEvent(dragStartEvent);
+
+            // Simulate dragover (optional, but many implementations require it)
+            const dragOverEvent = new DragEvent("dragover", {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt,
+            });
+            dropZone.dispatchEvent(dragOverEvent);
+
+            // Simulate drop
+            const dropEvent = new DragEvent("drop", {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt,
+            });
+            dropZone.dispatchEvent(dropEvent);
+
+            console.log("Simulated drop event dispatched");
+        }
+
+        simulateDrop();
     }
 </script>
 
