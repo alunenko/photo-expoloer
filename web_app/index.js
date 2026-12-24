@@ -373,11 +373,13 @@ class FolderScanner extends EventEmitter {
                     }
 
                     let output_path = '';
-                    const extension = path.extname(item.name);
+                    const extension = path.extname(item.name).toLowerCase();
                     const { year, month, day, hours, minutes, seconds, isBlob } = parseFileName(item.name);
 
+                    const outputFileName = `${year}-${month}-${day} ${hours}.${minutes}.${seconds}${extension}`;
+
                     if (extension === '.mp4' || extension === '.mov') {
-                        output_path = `${year} video/`;
+                        output_path = `${year} video`;
                     } else {
                         output_path = path.join(`${year}.${month}`, `${year}.${month}.${day}`);
                     }
@@ -394,7 +396,7 @@ class FolderScanner extends EventEmitter {
                             extension,
                         },
                         source_path_log: itemPath,
-                        output_path_log: path.join(outputPath, year, output_path, item.name),
+                        output_path_log: path.join(outputPath, year, output_path, outputFileName),
                     };
                     this.emit('progress', result);
                 }
