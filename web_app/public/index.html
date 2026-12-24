@@ -496,6 +496,10 @@
             <label>Pick a month <select id="calendar-config-month">
                 <option value="" disabled="disabled" selected="selected"></option></select>
             </label>
+            <br />
+            <label for="is_current_or_next_year">Current or next year
+                <input value="0" type="checkbox" name="year" id="is_current_or_next_year">
+            </label>
         </fieldset>
         <fieldset>
             <legend>Step 3</legend>
@@ -1004,9 +1008,10 @@
                     fileElement.appendChild(fileElementAfter);
                     fileNameMismatchElement.appendChild(fileElement);
 
-                    if (blobType.image[file.path.extension]) {
-                        file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                    }
+                    // if (blobType.image[file.path.extension]) {
+                    //     file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
+                    // }
+                    file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
                     fileElementAfter.textContent = `${file.output_path_log}`;
                     fileElement.appendChild(fileElementAfter);
                     fileNameMatchElement.appendChild(fileElement);
@@ -1038,7 +1043,6 @@
                         console.log(file);
                         if (file.path.extension === ".mp4" || file.path.extension === ".mov") {
                             if (document.getElementById("explorer-config-videoFolder").checked) {
-                                console.log(123);
                                 file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year} video/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
                             }
                         }
@@ -1104,7 +1108,13 @@
                             console.log("MONTH EVENT");
                             file.path.month = event.target.value;
 
+                            // 20231013_094639
+                            // 2021-05-17 12.39.26
+                            // 01-07-2013 151728 (сьоме січня)
+                            // 2026-05-10 11.03.01
+
                             if (!new RegExp("^(0[1-9]|1[0-2])$").test(event.target.value)) {
+                            // if (!new RegExp("^(?:\\d{4}[-_]?\\d{2}[-_]?\\d{2}|\\d{2}-\\d{2}-\\d{4})[\\s_]\\d{2}[._]?\\d{2}[._]?\\d{2}$/gm").test(event.target.value)) {
                                 alert("Invalid input. Please enter a number from 01 to 12.");
                                 // Optionally, you can reset the value to a default or clear it.
                                 monthInput.value = "00";
@@ -1404,7 +1414,9 @@
 
     function generateCalendar() {
         console.log(arrangedData);
-        const currentYear = new Date().getFullYear();
+        let currentYear = new Date().getFullYear();
+        currentYear += document.querySelector('#is_current_or_next_year').checked; // true would be converted as 1, false as 0
+        console.log("currentYear ", currentYear);
         const isLoadData = localStorage.getItem("savedCalendar");
 
         if(isLoadData) {
@@ -1603,7 +1615,7 @@
                     <!--endregion-->
                 }
             }
-            showEditor(el);
+            showEditor(el); // new PhotoEditor(el).open()
         };
         
         return editorButton;
@@ -2623,7 +2635,8 @@
 
     let scanFolderI;
 
-    function getLocalStorageData() {
+    function loadSavedConfig() {
+        /* reviewed 07.08.2026 */
         document.getElementById("explorer-config-sourceFolder").value = localStorage.getItem("explorerConfigSourceFolder");
         document.getElementById("explorer-config-outputFolder").value = localStorage.getItem("explorerConfigOutputFolder");
         document.getElementById("explorer-config-videoFolder").checked = localStorage.getItem("explorerConfigVideoFolder") === "true";
@@ -2633,17 +2646,13 @@
     }
 
     function initApp() {
-        getLocalStorageData();
+        loadSavedConfig(); /* reviewed 07.08.2026 */
         showActionsHistory();
         showIgnoredPath();
         scanFolderI =  new ScanFolder();
-
-        // localStorage.getItem("calendar-global-data") && (globalData = JSON.parse(localStorage.getItem("calendar-global-data")));
-        // localStorage.getItem("calendar-arrange-input-data") && (arrangedData = JSON.parse(localStorage.getItem("calendar-arrange-input-data")));
-        // Object.keys(arrangedData).length && updateMonthSelectOptions();
     }
 
-    document.addEventListener('DOMContentLoaded', initApp);
+    document.addEventListener('DOMContentLoaded', initApp); /* reviewed 07.08.2026 */
     
     async function canvaIntegration() {
         // 1. ✅ go to elements section

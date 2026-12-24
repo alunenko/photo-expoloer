@@ -191,35 +191,83 @@ function areFilesEqual(path1, path2) {
     }
 }
 
+function inRange(val, min, max) {
+    const num = Number(val);
+    return Number.isInteger(num) && num >= min && num <= max;
+}
+
 // Function to parse the file name and extract year, month, and day
 function parseFileName(fileName) {
-    const fnbasedOnDateRegex = /(?:(\d{4})-(\d{2})-(\d{2})(?: (\d{2})\.(\d{2})\.(\d{2}))?|IMG_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})|Collage_(\d{4})(\d{2})(\d{2})(?:_(\d{2})(\d{2})(\d{2}))?_.*|collage_(\d{4})(\d{2})(\d{2})(?:_(\d{2})(\d{2})(\d{2}))?_.*|(\d{4})\.(\d{2})\.(\d{2})|(\d{8})_(\d{6})|IMG-(\d{8})-WA(\d+)|(\d{8})_(\d{6}))/;
+    const FILE_DATE_REGEX =
+        /(?:(\d{4})-(\d{2})-(\d{2})(?: (\d{2})\.(\d{2})\.(\d{2}))?|(?:IMG_|[Cc]ollage_)(\d{4})(\d{2})(\d{2})(?:_(\d{2})(\d{2})(\d{2}))?(?:_.*)?|(\d{4})\.(\d{2})\.(\d{2})|(\d{8})_(\d{6})|IMG-(\d{8})-WA(\d+))/;
 
-    const match = fileName.match(fnbasedOnDateRegex); // fileNameBasedOnDateRegex
-    let dateGroups;
+    const MIN_YEAR = 1900;
 
-    if (match) {
-        dateGroups = match.slice(1).filter(Boolean); // Filter out undefined groups
-        // console.log(`Match found for ${fileName}: ${dateGroups}`);
-    } else {
-        // console.log(`No match found for ${fileName}`);
+    const maxYear = new Date().getFullYear();
+    const fallback = {
+        year: '0000',
+        month: '00',
+        day: '00',
+        hours: '00',
+        minutes: '00',
+        seconds: '00',
+        isBlob: true,
+    };
+
+    if (typeof fileName !== 'string' || !fileName) {
+        return fallback;
     }
 
-    const minYear = 1900;
-    const maxYear = new Date().getFullYear();
-    const minMonth = 1;
-    const maxMonth = 12;
-    const minDay = 1;
-    const maxDay = 31;
+    const m = fileName.match(FILE_DATE_REGEX);
+    if (!m) {
+        return fallback;
+    }
+
+    let year = '';
+    let month = '';
+    let day = '';
+    let hours = '00';
+    let minutes = '00';
+    let seconds = '00';
+
+    if (m[1]) {
+        // YYYY-MM-DD [HH.MM.SS]
+        [year, month, day] = [m[1], m[2], m[3]];
+        hours = m[4] ?? '00';
+        minutes = m[5] ?? '00';
+        seconds = m[6] ?? '00';
+    } else if (m[7]) {
+        // IMG_ / Collage_ / collage_
+        [year, month, day] = [m[7], m[8], m[9]];
+        hours = m[10] ?? '00';
+        minutes = m[11] ?? '00';
+        seconds = m[12] ?? '00';
+    } else if (m[13]) {
+        // YYYY.MM.DD
+        [year, month, day] = [m[13], m[14], m[15]];
+    } else if (m[16]) {
+        // YYYYMMDD_HHMMSS
+        year = m[16].slice(0, 4);
+        month = m[16].slice(4, 6);
+        day = m[16].slice(6, 8);
+        hours = m[17].slice(0, 2);
+        minutes = m[17].slice(2, 4);
+        seconds = m[17].slice(4, 6);
+    } else if (m[18]) {
+        // IMG-YYYYMMDD-WA...
+        year = m[18].slice(0, 4);
+        month = m[18].slice(4, 6);
+        day = m[18].slice(6, 8);
+    }
 
     return {
-        year: (dateGroups && (dateGroups[0] >= minYear && dateGroups[0] <= maxYear)) ? dateGroups[0] : '0000',
-        month: (dateGroups && (dateGroups[1] >= minMonth && dateGroups[1] <= maxMonth)) ? dateGroups[1] : '00',
-        day: (dateGroups && (dateGroups[2] >= minDay && dateGroups[2] <= maxDay)) ? dateGroups[2] : '00',
-        hours: dateGroups && dateGroups[3] ? dateGroups[3] : '00',
-        minutes: dateGroups && dateGroups[4] ? dateGroups[4] : '00',
-        seconds: dateGroups && dateGroups[5] ? dateGroups[5] : '00',
-        isBlob: match === null
+        year: inRange(year, MIN_YEAR, maxYear) ? year : '0000',
+        month: inRange(month, 1, 12) ? month : '00',
+        day: inRange(day, 1, 31) ? day : '00',
+        hours: inRange(hours, 0, 23) ? hours : '00',
+        minutes: inRange(minutes, 0, 59) ? minutes : '00',
+        seconds: inRange(seconds, 0, 59) ? seconds : '00',
+        isBlob: false,
     };
 }
 
