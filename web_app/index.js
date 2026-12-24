@@ -330,67 +330,76 @@ async function dotClean(path) {
     });
 }
 
-<!--region ScanFolder/scanDirectory-->
+// region ScanFolder/scanDirectory
 // const webSocetPort = 3000;
-
+const IGNORE_SYSTEM_FOLDERS = new Set([
+    '.trashes',
+    '.spotlight-v100',
+    '.fseventsd',
+    '.temporaryitems',
+    'system volume information',
+    '$recycle.bin',
+]);
 class FolderScanner extends EventEmitter {
-    async scanDirectory(sourcePath, outputPath = "") {
-        return new Promise(resolve => {
-            console.log(`Scanning directory: ${sourcePath}`);
-            fs.readdir(sourcePath, { withFileTypes: true }, async (err, dirs) => {
-                if (err) {
-                    this.emit('error', { message: err.message, stack: err.stack });
-                    console.error(`Error reading directory ${sourcePath}:`, err);
-                    return;
+    async scanDirectory(sourcePath, outputPath = '') {
+        const baseName = path.basename(sourcePath).toLowerCase();
+        if (IGNORE_SYSTEM_FOLDERS.has(baseName)) {
+            return;
+        }
+
+        console.log(`Scanning directory: ${sourcePath}`);
+        let dirs;
+        try {
+            dirs = await fs.promises.readdir(sourcePath, { withFileTypes: true });
+        } catch (err) {
+            this.emit('error', { message: err.message, stack: err.stack });
+            console.error(`Error reading directory ${sourcePath}:`, err.message);
+            return;
+        }
+
+        await Promise.all(
+            dirs.map(async (item) => {
+                const itemPath = path.join(sourcePath, item.name);
+                if (item.isDirectory()) {
+                    if (IGNORE_SYSTEM_FOLDERS.has(item.name.toLowerCase())) {
+                        return;
+                    }
+                    const result = { name: item.name, type: 'directory', path: itemPath };
+                    this.emit('progress', result);
+                    await this.scanDirectory(itemPath, outputPath);
+                } else {
+                    if (item.name.startsWith('._')) {
+                        return;
+                    }
+
+                    let output_path = '';
+                    const extension = path.extname(item.name);
+                    const { year, month, day, hours, minutes, seconds, isBlob } = parseFileName(item.name);
+
+                    if (extension === '.mp4' || extension === '.mov') {
+                        output_path = `${year} video/`;
+                    } else {
+                        output_path = path.join(`${year}.${month}`, `${year}.${month}.${day}`);
+                    }
+
+                    const result = {
+                        origin_name: item.name,
+                        path: {
+                            year,
+                            month,
+                            day,
+                            hours,
+                            minutes,
+                            seconds,
+                            extension,
+                        },
+                        source_path_log: itemPath,
+                        output_path_log: path.join(outputPath, year, output_path, item.name),
+                    };
+                    this.emit('progress', result);
                 }
-                await Promise.all(
-                    dirs.map(async (item) => {
-                        const itemPath = path.join(sourcePath, item.name);
-                        if (item.isDirectory()) {
-                            const result = { name: item.name, type: 'directory', path: itemPath };
-                            // console.log(result);
-                            this.emit('progress', result);
-                            // Recursively scan subdirectories
-                            await this.scanDirectory(itemPath);
-                        } else {
-                            let output_path = '';
-                            const extension = path.extname(item.name);
-                            const {year, month, day, hours, minutes, seconds, isBlob} = parseFileName(item.name);
-
-                            if (
-                                (extension === '.mp4') ||
-                                (extension === '.mov')
-                            ) {
-                                output_path = `${year} video/`;
-                            } else {
-                                output_path = path.join(`${year}.${month}`, `${year}.${month}.${day}`);
-                            }
-
-                            const result = {
-                                origin_name: item.name,
-                                path: {
-                                    year,
-                                    month,
-                                    day,
-                                    hours,
-                                    minutes,
-                                    seconds,
-                                    extension
-                                },
-                                source_path_log: itemPath,
-                                output_path_log: path.join(outputPath, year, output_path, item.name),
-                            };
-                            // console.log(result);
-                            this.emit('progress', result);
-                        }
-                    })
-                ).catch((err) => {
-                    this.emit('error', {message: err.message, stack: err.stack});
-                });
-
-                resolve();
-            });
-        });
+            })
+        );
     }
 
     async startScan(sourcePath, outputPath) {
@@ -471,7 +480,7 @@ app.ws('/websocket', (ws, req) => {
     });
 });
 
-<!--endregion-->
+// endregion
 
 app.listen(port, () => {
     console.log(`Server listening at http://localhost:${port}`);
