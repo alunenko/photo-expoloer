@@ -1008,10 +1008,6 @@
                     fileElement.appendChild(fileElementAfter);
                     fileNameMismatchElement.appendChild(fileElement);
 
-                    // if (blobType.image[file.path.extension]) {
-                    //     file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                    // }
-                    file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
                     fileElementAfter.textContent = `${file.output_path_log}`;
                     fileElement.appendChild(fileElementAfter);
                     fileNameMatchElement.appendChild(fileElement);
