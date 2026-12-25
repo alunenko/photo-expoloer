@@ -390,6 +390,38 @@
             padding: 5px;
             border: 2px lightblue dashed;
         }
+        .day-group {
+            border: 1px solid #000;
+            padding: 10px;
+            margin-bottom: 12px;
+            background-color: #fff;
+        }
+        .day-group.selected {
+            background-color: #d9d9d9;
+        }
+        .day-group-header {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 10px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .selected-actions-bar {
+            display: none;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            font-weight: bold;
+        }
+        .selected-actions-bar.visible {
+            display: flex;
+        }
+        .selected-actions-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
     </style>
 </head>
 <body>
@@ -452,6 +484,14 @@
                 <div class="flex" style="align-items: center;">
                     <h2>Known date <span id="known_date_amount"></span></h2>
                     <button onclick="toggleCollapse(event, 'file_name_match')" style="height: 37px">+</button>
+                </div>
+                <div id="selected_actions_bar" class="selected-actions-bar">
+                    <span id="selected_files_count">Files selected (0)</span>
+                    <div class="selected-actions-buttons">
+                        <button type="button" id="batch_copy_btn" onclick="DayBatchManager.process('copy')">=> Copy</button>
+                        <button type="button" id="batch_move_btn" onclick="DayBatchManager.process('move')">=> Move</button>
+                    </div>
+                    <span id="batch_progress"></span>
                 </div>
                 <div id="file_name_match" class="collapse"></div>
             </div>
@@ -770,7 +810,123 @@
     const buttonTextContentRL = ' <= ';
 
     document.getElementById('downloadButton').addEventListener('click', downloadPNGButton);
-    
+
+    // region DayBatchManager
+    const DayBatchManager = {
+        selectedDateKeys: new Set(),
+
+        formatLabel(dateKey) {
+            const [year, month, day] = dateKey.split('-');
+            const fullMonth = monthNames[parseInt(month, 10)];
+            const shortMonth = fullMonth ? `${fullMonth.slice(0, 3).toLowerCase()}.` : month;
+            return `${parseInt(day, 10)} ${shortMonth} ${year}`;
+        },
+
+        getSelectedFiles() {
+            return globalData.files.filter(file => {
+                const key = `${file.path.year}-${file.path.month}-${file.path.day}`;
+                return this.selectedDateKeys.has(key);
+            });
+        },
+
+        cleanupMissingKeys(knownGroups) {
+            for (const key of this.selectedDateKeys) {
+                if (!knownGroups.has(key)) {
+                    this.selectedDateKeys.delete(key);
+                }
+            }
+        },
+
+        updateBar() {
+            const bar = document.getElementById('selected_actions_bar');
+            const countEl = document.getElementById('selected_files_count');
+            const count = this.getSelectedFiles().length;
+
+            if (count > 0) {
+                countEl.textContent = `Files selected (${count})`;
+                bar.classList.add('visible');
+            } else {
+                countEl.textContent = 'Files selected (0)';
+                bar.classList.remove('visible');
+            }
+        },
+
+        toggleGroup(dateKey, checked, groupEl) {
+            if (checked) {
+                this.selectedDateKeys.add(dateKey);
+                groupEl.classList.add('selected');
+            } else {
+                this.selectedDateKeys.delete(dateKey);
+                groupEl.classList.remove('selected');
+            }
+
+            groupEl.querySelectorAll('.file button').forEach(btn => {
+                if (btn.title === 'Copy file' || btn.title === 'Move file') {
+                    btn.disabled = checked || btn.dataset.copied === "true";
+                }
+            });
+
+            this.updateBar();
+        },
+
+        async process(actionType) {
+            const isCopy = actionType === 'copy';
+            const progressEl = document.getElementById('batch_progress');
+            const copyBtn = document.getElementById('batch_copy_btn');
+            const moveBtn = document.getElementById('batch_move_btn');
+
+            const queue = this.getSelectedFiles().filter(file => !(isCopy && file.copied));
+
+            if (queue.length === 0) {
+                progressEl.textContent = 'Немає файлів для обробки.';
+                return;
+            }
+
+            copyBtn.disabled = true;
+            moveBtn.disabled = true;
+
+            let successCount = 0;
+            let errorCount = 0;
+            const movedFiles = new Set();
+
+            for (let i = 0; i < queue.length; i++) {
+                const file = queue[i];
+                progressEl.textContent = `${isCopy ? 'Copying' : 'Moving'} ${i + 1} / ${queue.length}: ${file.origin_name}`;
+
+                try {
+                    const result = isCopy ? await copyFile(file) : await moveFile(file);
+
+                    if (result.success) {
+                        successCount++;
+                        if (isCopy) {
+                            file.copied = true;
+                            pushToActionsHistory(file, "Copied");
+                        } else {
+                            movedFiles.add(file);
+                            pushToActionsHistory(file, "Moved");
+                        }
+                    } else {
+                        errorCount++;
+                        console.warn(`Skipped ${file.origin_name}:`, result.message);
+                    }
+                } catch (err) {
+                    errorCount++;
+                    console.error(`Error processing ${file.origin_name}:`, err);
+                }
+            }
+
+            if (!isCopy && movedFiles.size > 0) {
+                globalData.files = globalData.files.filter(file => !movedFiles.has(file));
+            }
+
+            copyBtn.disabled = false;
+            moveBtn.disabled = false;
+            progressEl.textContent = `Done! Success: ${successCount}, Errors/Skipped: ${errorCount}`;
+            displayResults();
+        }
+    };
+    // endregion DayBatchManager
+
     class BadgeAmountPhotos {
         el = null;
         constructor({querySelector}) {
@@ -940,6 +1096,7 @@
             file.copied = true;
             e.target.textContent = `${buttonTextContentLR}Copied!`;
             e.target.disabled = true;
+            e.target.dataset.copied = "true";
 
             pushToActionsHistory(file, "Copied");
         } else {
@@ -960,16 +1117,6 @@
             parentElement.appendChild(deleteSourceButton(i));
         }
     }
-
-    // function moveFileButton(index) {
-    //     // DEPRECATED use actionButtons instead
-    //     const moveFileButton = document.createElement("button");
-    //     moveFileButton.onclick = (event) => { moveFileClick({e: event, i: index}) };
-    //     moveFileButton.textContent = buttonTextContentLR;
-    //     moveFileButton.title = "Move file";
-    //
-    //     return moveFileButton;
-    // }
 
     function actionButtons(index) {
         const wrapper = document.createElement("div");
@@ -994,6 +1141,7 @@
         if (globalData.files[index]?.copied) {
             copyBtn.textContent = `${buttonTextContentLR}Copied!`;
             copyBtn.disabled = true;
+            copyBtn.dataset.copied = "true";
         }
 
         wrapper.appendChild(copyBtn);
@@ -1009,8 +1157,128 @@
         appendTarget.append(span, separator);
     }
 
-    function displayResults() {
+    function createFileRowElement(file, index, isGroupSelected = false) {
         const sourceFolder = document.getElementById('explorer-config-sourceFolder').value;
+        const outputFolder = document.getElementById("explorer-config-outputFolder").value;
+        const fileElement = document.createElement("div");
+        const fileElementBefore = document.createElement("span");
+        const fileElementAfter = document.createElement('span');
+        const fileElementLast = document.createElement("button");
+
+        let internalYearIndex = 0;
+        let internalMonthIndex = 0;
+
+        fileElement.className = "file";
+
+        if (file.blob) {
+            if (blobType.video[file.path.extension]) {
+                fileElement.appendChild(videoPreview(file));
+            } else {
+                fileElement.appendChild(imagePreview(file));
+            }
+        }
+
+        fileElementBefore.textContent = `/${file.source_path_log}`;
+        fileElement.appendChild(fileElementBefore);
+
+        const buttonsWrapper = actionButtons(index);
+        if (isGroupSelected) {
+            buttonsWrapper.querySelectorAll('button').forEach(btn => btn.disabled = true);
+        }
+        fileElement.appendChild(buttonsWrapper);
+
+        fileElementAfter.textContent = `${file.output_path_log}`;
+        fileElement.appendChild(fileElementAfter);
+
+        const fileElementDoneEdit = document.createElement("button");
+        fileElementDoneEdit.textContent = "Done";
+        fileElementDoneEdit.className = "btn hide";
+        fileElementDoneEdit.id = `edit_done_${index}`;
+        fileElementDoneEdit.onclick = async (event) => {
+            event.stopPropagation();
+            if (file.path.extension === ".mp4" || file.path.extension === ".mov") {
+                if (document.getElementById("explorer-config-videoFolder").checked) {
+                    file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year} video/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
+                }
+            }
+            event.target.classList.add("hide");
+            displayResults();
+        };
+        fileElement.appendChild(fileElementDoneEdit);
+
+        fileElementLast.textContent = "/";
+        fileElementLast.title = "Edit";
+        fileElementLast.onclick = async (event) => {
+            event.target.parentNode.querySelectorAll("button").forEach(button => {
+                if (button.id.includes("edit_done_")) button.classList.remove("hide");
+            });
+
+            fileElementAfter.innerHTML = `${sourceFolder}/`;
+
+            const yearInput = document.createElement("input");
+            yearInput.value = file.path.year;
+            yearInput.placeholder = "Year";
+            yearInput.id = `new_year_${index}`;
+            yearInput.required = true;
+            yearInput.minLength = 4;
+            yearInput.maxLength = 4;
+            yearInput.addEventListener("change", (ev) => {
+                file.path.year = ev.target.value;
+                file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
+            });
+            fileElementAfter.appendChild(yearInput);
+            fileElementAfter.append(`/`);
+
+            const year4 = document.createElement('span');
+            year4.id = `new_year_${index}_${internalYearIndex++}`;
+            year4.textContent = file.path.year;
+            fileElementAfter.append(year4, `.`);
+
+            const monthInput = document.createElement("input");
+            monthInput.placeholder = "Month";
+            monthInput.id = `new_month_${index}`;
+            monthInput.required = true;
+            monthInput.minLength = 1;
+            monthInput.maxLength = 2;
+            monthInput.pattern = "^(0[1-9]|1[0-2])$";
+            monthInput.value = file.path.month;
+            fileElementAfter.append(monthInput, `/`);
+            monthInput.addEventListener("change", (ev) => {
+                file.path.month = ev.target.value;
+                if (!new RegExp("^(0[1-9]|1[0-2])$").test(ev.target.value)) {
+                    alert("Invalid input. Please enter a number from 01 to 12.");
+                    monthInput.value = "00";
+                } else {
+                    file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
+                }
+            });
+
+            const year5 = document.createElement('span');
+            year5.id = `new_year_${index}_${internalYearIndex++}`;
+            year5.textContent = file.path.year;
+            fileElementAfter.append(year5, `.`);
+
+            const month3 = document.createElement('span');
+            month3.id = `new_month_${index}_${internalMonthIndex++}`;
+            month3.textContent = file.path.month;
+            fileElementAfter.append(month3, `.`);
+
+            const dayInput = document.createElement("input");
+            dayInput.id = `new_day_${index}`;
+            dayInput.placeholder = "Day";
+            dayInput.value = file.path.day;
+            fileElementAfter.append(dayInput, `/`, `${file.origin_name}`);
+            dayInput.addEventListener("change", (ev) => {
+                file.path.day = ev.target.value;
+                file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
+            });
+        };
+        fileElement.appendChild(fileElementLast);
+
+        return fileElement;
+    }
+
+    function displayResults() {
         const fileNameMatchElement = document.getElementById('file_name_match');
         const fileNameMismatchElement = document.getElementById('file_name_mismatch');
         const totalActions = document.getElementById('total_actions');
@@ -1019,216 +1287,66 @@
 
         let unknownDateAmount = 0;
         let knownDateAmount = 0;
+        const knownGroups = new Map(); // dateKey -> [{ file, index }]
 
         totalActions.textContent = `(${globalData.files.length})`;
-        fileNameMatchElement.innerHTML = ''; // Clear previous content
-        fileNameMismatchElement.innerHTML = ''; // Clear previous content
+        fileNameMatchElement.innerHTML = '';
+        fileNameMismatchElement.innerHTML = '';
 
-        console.log(globalData);
-        // Display the results in the output element
         if (globalData && Array.isArray(globalData.files)) {
             globalData.files.forEach((file, index) => {
-                (function(file){
-                    const fileElement = document.createElement("div");
-                    const fileElementBefore = document.createElement("span");
-                    const fileElementAfter = document.createElement('span');
-                    const outputFolder = document.getElementById("explorer-config-outputFolder").value;
-                    const fileElementLast = document.createElement("button");
-
-                    let internalYearIndex = 0;
-                    let internalMonthIndex = 0;
-
-                    fileElement.className = "file";
-
-                    if(file.blob) {
-                        if (blobType.video[file.path.extension]) {
-                            fileElement.appendChild(
-                                videoPreview(file)
-                            );
-                        } else {
-                            fileElement.appendChild(
-                                imagePreview(file)
-                            );
-                        }
+                if (file.path.year === "0000" || file.path.month === "00" || file.path.day === "00") {
+                    unknownDateAmount++;
+                    fileNameMismatchElement.appendChild(createFileRowElement(file, index, false));
+                } else {
+                    knownDateAmount++;
+                    const dateKey = `${file.path.year}-${file.path.month}-${file.path.day}`;
+                    if (!knownGroups.has(dateKey)) {
+                        knownGroups.set(dateKey, []);
                     }
-
-                    fileElementBefore.textContent = `/${file.source_path_log}`;
-                    fileElement.appendChild(fileElementBefore);
-                    
-                    fileElement.appendChild(
-                        actionButtons(index)
-                    );
-                    
-                    const yearData = [`new_year_${index}_${internalYearIndex++}`, file.path.year, fileElementAfter];
-                    const monthData = [`new_month_${index}_${internalMonthIndex++}`, file.path.month, fileElementAfter];
-                    const dayData = [`new_day_${index}`, file.path.month, fileElementAfter];
-
-                    /* YYYY/ */
-                    displayResultsFile(...yearData, '/');
-
-                    /* YYYY.MM/ */
-                    displayResultsFile(...yearData, '.');
-                    displayResultsFile(...monthData, '/');
-
-                    /* YYYY.MM.DD/ */
-                    displayResultsFile(...yearData, '.');
-                    displayResultsFile(...monthData, '.');
-                    displayResultsFile(...dayData, '/');
-
-                    fileElementAfter.append(`${file.origin_name}`);
-                    fileElement.appendChild(fileElementAfter);
-                    fileNameMismatchElement.appendChild(fileElement);
-
-                    fileElementAfter.textContent = `${file.output_path_log}`;
-                    fileElement.appendChild(fileElementAfter);
-                    fileNameMatchElement.appendChild(fileElement);
-
-                    unknownDateAmountElement.textContent = `(${unknownDateAmount})`;
-                    knownDateAmountElement.textContent = `(${knownDateAmount})`;
-
-                    if(file.path.year === "0000" || file.path.month === "00" || file.path.day === "00") {
-                        unknownDateAmount++;
-                        unknownDateAmountElement.textContent = `(${unknownDateAmount})`;
-
-                        fileElement.appendChild(fileElementAfter);
-                        fileNameMismatchElement.appendChild(fileElement);
-                    } else {
-                        knownDateAmount++;
-                        knownDateAmountElement.textContent = `(${knownDateAmount})`;
-
-                        fileElement.appendChild(fileElementAfter);
-                        fileNameMatchElement.appendChild(fileElement);
-                    }
-
-                    const fileElementDoneEdit = document.createElement("button");
-                    fileElementDoneEdit.textContent = "Done";
-                    fileElementDoneEdit.className = "btn hide";
-                    fileElementDoneEdit.id = `edit_done_${index}`;
-                    fileElementDoneEdit.onclick = async (event) => {
-                        event.stopPropagation();
-                        console.log("DONE edit");
-                        console.log(file);
-                        if (file.path.extension === ".mp4" || file.path.extension === ".mov") {
-                            if (document.getElementById("explorer-config-videoFolder").checked) {
-                                file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year} video/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                            }
-                        }
-                        event.target.classList.add("hide");
-
-                        displayResults();
-                    };
-                    fileElement.appendChild(fileElementDoneEdit);
-
-                    fileElementLast.textContent = "/";
-                    fileElementLast.title = "Edit";
-                    fileElementLast.onclick = async (event) => {
-                        console.log("EDiT");
-                        event
-                            .target
-                            .parentNode
-                            .querySelectorAll("button")
-                            .forEach(button => {
-                                if(button.id.includes("edit_done_")) {button.classList.remove("hide")}
-                            })
-                        ;
-
-                        fileElementAfter.innerHTML = `${sourceFolder}/`;
-
-                        const yearInput = document.createElement("input");
-                        yearInput.value = file.path.year;
-                        yearInput.placeholder = "Year";
-                        yearInput.id = `new_year_${index}`;
-                        yearInput.required = true;
-                        yearInput.minLength = 4;
-                        yearInput.maxLength = 4;
-                        yearInput.addEventListener("change", (function(event) {
-                            console.log("YEAR EVENT");
-                            file.path.year = event.target.value;
-
-
-                            // API call?
-                            // videoFolder?condition1
-                            // file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.origin_name}`;
-                            file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                        }).bind(this));
-                        fileElementAfter.appendChild(yearInput);
-                        fileElementAfter.append(`/`);
-
-                        //MONTH
-                        const year4 = document.createElement('span');
-                        year4.id = `new_year_${index}_${internalYearIndex}`;
-                        internalYearIndex++;
-                        year4.textContent = file.path.year;
-                        fileElementAfter.append(year4);
-                        fileElementAfter.append(`.`);
-                        const monthInput = document.createElement("input");
-                        monthInput.placeholder = "Month";
-                        monthInput.id = `new_month_${index}`;
-                        monthInput.required = true;
-                        monthInput.minLength = 1;
-                        monthInput.maxLength = 2;
-                        monthInput.pattern = "^(0[1-9]|1[0-2])$";
-                        monthInput.value = file.path.month;
-                        fileElementAfter.append(monthInput);
-                        fileElementAfter.append(`/`);
-                        monthInput.addEventListener("change", (function(event) {
-                            console.log("MONTH EVENT");
-                            file.path.month = event.target.value;
-
-                            // 20231013_094639
-                            // 2021-05-17 12.39.26
-                            // 01-07-2013 151728 (сьоме січня)
-                            // 2026-05-10 11.03.01
-
-                            if (!new RegExp("^(0[1-9]|1[0-2])$").test(event.target.value)) {
-                            // if (!new RegExp("^(?:\\d{4}[-_]?\\d{2}[-_]?\\d{2}|\\d{2}-\\d{2}-\\d{4})[\\s_]\\d{2}[._]?\\d{2}[._]?\\d{2}$/gm").test(event.target.value)) {
-                                alert("Invalid input. Please enter a number from 01 to 12.");
-                                // Optionally, you can reset the value to a default or clear it.
-                                monthInput.value = "00";
-                            } else {
-                                const outputFolder = document.getElementById("explorer-config-outputFolder").value;
-
-                                // API call?
-                                // videoFolder?condition1
-                                file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                                console.log(`MONTH ${file.output_path_log}`);
-                            }
-                        }).bind(this));
-
-                        //DAY
-                        const year5 = document.createElement('span');
-                        year5.id = `new_year_${index}_${internalYearIndex}`;
-                        internalYearIndex++;
-                        year5.textContent = file.path.year;
-                        fileElementAfter.append(year5);
-                        fileElementAfter.append(`.`);
-                        const month3 = document.createElement('span');
-                        month3.id = `new_month_${index}_${internalMonthIndex}`;
-                        internalMonthIndex++;
-                        month3.textContent = file.path.month;
-                        fileElementAfter.append(month3);
-                        fileElementAfter.append(`.`);
-                        const dayInput = document.createElement("input");
-                        dayInput.id = `new_day_${index}`;
-                        dayInput.placeholder = "Day";
-                        dayInput.value = file.path.day;
-                        fileElementAfter.append(dayInput);
-                        fileElementAfter.append(`/`);
-                        fileElementAfter.append(`${file.origin_name}`);
-                        dayInput.addEventListener("change", (function(event) {
-                            console.log("DAY EVENT");
-                            file.path.day = event.target.value;
-                            const outputFolder = document.getElementById("explorer-config-outputFolder").value;
-
-                            // API call?
-                            // videoFolder?condition1
-                            file.output_path_log = `${outputFolder}/${file.path.year}/${file.path.year}.${file.path.month}/${file.path.year}.${file.path.month}.${file.path.day}/${file.path.year}-${file.path.month}-${file.path.day} ${file.path.hours}.${file.path.minutes}.${file.path.seconds}${file.path.extension}`;
-                            console.log(`DAY ${file.output_path_log}`);
-                        }).bind(this));
-                    };
-                    fileElement.appendChild(fileElementLast);
-                })(file);
+                    knownGroups.get(dateKey).push({ file, index });
+                }
             });
+
+            unknownDateAmountElement.textContent = `(${unknownDateAmount})`;
+            knownDateAmountElement.textContent = `(${knownDateAmount})`;
+
+            // Очищаємо вибрані дати, яких більше немає (наприклад, після Move)
+            DayBatchManager.cleanupMissingKeys(knownGroups);
+
+            // Сортуємо групи по даті (від старіших до новіших)
+            const sortedKeys = Array.from(knownGroups.keys()).sort();
+
+            sortedKeys.forEach(dateKey => {
+                const items = knownGroups.get(dateKey);
+                const isSelected = DayBatchManager.selectedDateKeys.has(dateKey);
+
+                const groupEl = document.createElement('div');
+                groupEl.className = `day-group${isSelected ? ' selected' : ''}`;
+
+                const headerLabel = document.createElement('label');
+                headerLabel.className = 'day-group-header';
+
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = isSelected;
+                checkbox.onchange = (e) => DayBatchManager.toggleGroup(dateKey, e.target.checked, groupEl);
+
+                const titleSpan = document.createElement('span');
+                titleSpan.textContent = DayBatchManager.formatLabel(dateKey);
+
+                headerLabel.appendChild(checkbox);
+                headerLabel.appendChild(titleSpan);
+                groupEl.appendChild(headerLabel);
+
+                items.forEach(({ file, index }) => {
+                    groupEl.appendChild(createFileRowElement(file, index, isSelected));
+                });
+
+                fileNameMatchElement.appendChild(groupEl);
+            });
+
+            DayBatchManager.updateBar();
         } else {
             fileNameMatchElement.textContent = 'No files received from the server.';
         }
@@ -1770,7 +1888,6 @@
             value: `72px`
         },
     }
-
 
     function showEditor(el) {
         referenceToEditor = el.parentNode;
@@ -2862,6 +2979,8 @@
 
         simulateDrop();
     }
+
+
 </script>
 
 </body>
