@@ -151,6 +151,53 @@ app.post('/moveFile', (req, res) => {
     });
 });
 
+app.post('/copyFile', (req, res) => {
+    const {file} = req.body;
+
+    let result = {
+        success: false
+    };
+
+    fsExtra.pathExists(file.output_path_log, async (err, exists) => {
+        if (err) {
+            console.error(`Error checking file existence: ${err.message}`);
+            result.message = err.message;
+            return res.json(result);
+        }
+
+        if (exists) {
+            if (areFilesEqual(file.source_path_log, file.output_path_log)) {
+                const message = `File ${file.output_path_log} already exists and is identical.`;
+                console.log(message);
+                result.message = message;
+                result.error_code = ErrorCodes.FILE_ALREADY_EXISTS_AND_ITS_IDENTICAL;
+                return res.json(result);
+            } else {
+                const message = `File ${file.output_path_log} already exists and is different.`;
+                console.log(message);
+
+                const filesInCurrentFolder = await fs.promises.readdir(path.dirname(file.output_path_log));
+                const filePostfix = filesInCurrentFolder.length + 1 < 10 ? `0${filesInCurrentFolder.length + 1}` : filesInCurrentFolder.length + 1;
+                const oldFileName = path.basename(file.output_path_log, path.extname(file.output_path_log));
+                const output_path_new_filename = path.join(path.dirname(file.output_path_log), `${oldFileName} ${filePostfix}${path.extname(file.output_path_log)}`);
+                file.output_path_log = output_path_new_filename;
+
+                const messageCopyFile = await copyFile(file);
+                result.success = messageCopyFile.success;
+                result.message = `${message}; ${messageCopyFile.message}`;
+                return res.json(result);
+            }
+        } else {
+            const message = `File ${path.basename(file.output_path_log, path.extname(file.output_path_log))} does not exist on ${file.output_path_log}.`;
+            console.log(message);
+            const messageCopyFile = await copyFile(file);
+            result.success = messageCopyFile.success;
+            result.message = `${message}; ${messageCopyFile.message}`;
+            return res.json(result);
+        }
+    });
+});
+
 app.post('/removeFile', (req, res) => {
     const {file} = req.body;
     let result = {
@@ -302,6 +349,27 @@ async function moveFile(file) {
         result.message = message;
     } catch (err) {
         const message = `Error moving file: ${err.message}`;
+        console.error(message);
+        result.message = `${message}; ${err.message}`;
+    }
+
+    return result;
+}
+
+async function copyFile(file) {
+    const copyFileAsync = util.promisify(fsExtra.copy);
+    let result = {
+        success: false
+    };
+
+    try {
+        await copyFileAsync(file.source_path_log, file.output_path_log);
+        const message = `File copied from ${file.source_path_log} to ${file.output_path_log} successfully`;
+        console.log(message);
+        result.success = true;
+        result.message = message;
+    } catch (err) {
+        const message = `Error copying file: ${err.message}`;
         console.error(message);
         result.message = `${message}; ${err.message}`;
     }

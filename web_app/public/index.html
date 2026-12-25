@@ -886,23 +886,14 @@
                 globalData.files[i].output_path_log = globalData.files[i].source_path_log;
                 globalData.files[i].source_path_log = output_path_log;
             } else {
-                let actionsHistory = localStorage.getItem("explorerActionsHistory");
-                try {
-                    actionsHistory = actionsHistory ? JSON.parse(actionsHistory) : [];
-                } catch (e) {
-                    actionsHistory = [];
-                }
-
-                actionsHistory.push(globalData.files[i]);
-                localStorage.setItem("explorerActionsHistory", JSON.stringify(actionsHistory));
-                showActionsHistory();
+                pushToActionsHistory(globalData.files[i], "Moved");
 
                 globalData.files.splice(i, 1);
                 displayResults();
             }
         } else {
             e.target.textContent = errorCodes[result.error_code];
-            const parentElement = e.target.parentNode;
+            const parentElement = e.target.closest(".file");
             
             Array.from(parentElement.querySelectorAll("span")).forEach((spanEl) => {
                 spanEl.className = "duplicate";
@@ -922,13 +913,93 @@
         }
     }
 
-    function moveFileButton(index) {
-        const moveFileButton = document.createElement("button");
-        moveFileButton.onclick = (event) => { moveFileClick({e: event, i: index}) };
-        moveFileButton.textContent = buttonTextContentLR;
-        moveFileButton.title = "Move file";
-        
-        return moveFileButton;
+    function pushToActionsHistory(file, actionLabel) {
+        let actionsHistory = localStorage.getItem("explorerActionsHistory");
+        try {
+            actionsHistory = actionsHistory ? JSON.parse(actionsHistory) : [];
+        } catch (e) {
+            actionsHistory = [];
+        }
+
+        actionsHistory.push({
+            ...file,
+            action: actionLabel // "Copied" або "Moved"
+        });
+        localStorage.setItem("explorerActionsHistory", JSON.stringify(actionsHistory));
+        showActionsHistory();
+    }
+
+    async function copyFileClick({ e, i }) {
+        const file = globalData.files[i];
+        e.target.textContent = "Copying...";
+        e.target.disabled = true;
+
+        const result = await copyFile(file);
+
+        if (result.success) {
+            file.copied = true;
+            e.target.textContent = `${buttonTextContentLR}Copied!`;
+            e.target.disabled = true;
+
+            pushToActionsHistory(file, "Copied");
+        } else {
+            e.target.disabled = false;
+            e.target.textContent = errorCodes[result.error_code] || "Error";
+            const parentElement = e.target.closest(".file");
+
+            Array.from(parentElement.querySelectorAll("span")).forEach((spanEl) => {
+                spanEl.className = "duplicate";
+                spanEl.onclick = () => {
+                    navigator.clipboard.writeText(spanEl.innerText)
+                        .then(() => console.log("Text copied to clipboard"))
+                        .catch(err => console.error("Error copying text: ", err));
+                };
+            });
+
+            parentElement.appendChild(errorMoveFileClick(result.message));
+            parentElement.appendChild(deleteSourceButton(i));
+        }
+    }
+
+    // function moveFileButton(index) {
+    //     // DEPRECATED use actionButtons instead
+    //     const moveFileButton = document.createElement("button");
+    //     moveFileButton.onclick = (event) => { moveFileClick({e: event, i: index}) };
+    //     moveFileButton.textContent = buttonTextContentLR;
+    //     moveFileButton.title = "Move file";
+    //
+    //     return moveFileButton;
+    // }
+
+    function actionButtons(index) {
+        const wrapper = document.createElement("div");
+        wrapper.style.display = "flex";
+        wrapper.style.flexDirection = "column";
+        wrapper.style.justifyContent = "space-between";
+        wrapper.style.gap = "4px";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.textContent = `${buttonTextContentLR}Copy`;
+        copyBtn.title = "Copy file";
+        copyBtn.style.width = "100%";
+        copyBtn.onclick = (event) => { copyFileClick({ e: event, i: index }); };
+
+        const moveBtn = document.createElement("button");
+        moveBtn.textContent = `${buttonTextContentLR}Move`;
+        moveBtn.title = "Move file";
+        moveBtn.style.width = "100%";
+        moveBtn.onclick = (event) => { moveFileClick({ e: event, i: index }); };
+
+        // Якщо файл уже був скопійований (наприклад, після перемальовування списку)
+        if (globalData.files[index]?.copied) {
+            copyBtn.textContent = `${buttonTextContentLR}Copied!`;
+            copyBtn.disabled = true;
+        }
+
+        wrapper.appendChild(copyBtn);
+        wrapper.appendChild(moveBtn);
+
+        return wrapper;
     }
     
     function displayResultsFile(id, text, appendTarget, separator = '') {
@@ -985,7 +1056,7 @@
                     fileElement.appendChild(fileElementBefore);
                     
                     fileElement.appendChild(
-                        moveFileButton(index)
+                        actionButtons(index)
                     );
                     
                     const yearData = [`new_year_${index}_${internalYearIndex++}`, file.path.year, fileElementAfter];
@@ -1243,6 +1314,37 @@
         }
     }
 
+    async function copyFile(file) {
+        console.log(file);
+
+        if (file.blob) {
+            delete file.blob;
+        }
+
+        const apiUrl = 'http://localhost:3000/copyFile';
+
+        try {
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ file }),
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP error! Status: ${response.status}`);
+            }
+
+            const copyFileResponse = await response.json();
+            console.log(copyFileResponse);
+            return copyFileResponse;
+        } catch (error) {
+            console.error('Error:', error);
+            throw error;
+        }
+    }
+
     function eraseActionsHistory() {
         localStorage.setItem("explorerActionsHistory", []);
         document.getElementById("actions_history").innerHTML = '';
@@ -1274,7 +1376,7 @@
                 fileElement.appendChild(fileElementBefore);
 
                 const fileElementMiddle = document.createElement("span");
-                fileElementMiddle.textContent = buttonTextContentLR;
+                fileElementMiddle.textContent = `${buttonTextContentLR}${file.action}`;
                 fileElementMiddle.className = "separator";
                 fileElement.appendChild(fileElementMiddle);
 
